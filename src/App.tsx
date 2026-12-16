@@ -22,6 +22,7 @@ import {
 } from './components/ServerListPanel';
 import { DNS_SERVERS } from './dns/providers';
 import { benchmarkFromDevice } from './dns/clientProbe';
+import { connectNativeDns, disconnectNativeDns } from './dns/nativeDnsBridge';
 import { DnsServerItem, PingResult, ServerCategory } from './dns/types';
 
 const FAVORITES_KEY = 'ping_radar_favorites_v1';
@@ -93,12 +94,29 @@ export default function App() {
     if (entryTriggeredRef.current) return;
     entryTriggeredRef.current = true;
     initTapsellSdk();
-    const handledNatively = tryShowNativeEntryAd(() => {
-      setShowEntryAd(false);
-    });
+    const handledNatively = tryShowNativeEntryAd(
+      () => {
+        setShowEntryAd(false);
+      },
+      () => {
+        setShowEntryAd(true);
+      }
+    );
     if (!handledNatively) {
       setShowEntryAd(true);
     }
+  }, []);
+
+  useEffect(() => {
+    window.__onNativeDnsState = (connected: boolean, message?: string) => {
+      if (!connected) {
+        setConnectedServerId(null);
+        if (message) setScanError(message);
+      }
+    };
+    return () => {
+      delete window.__onNativeDnsState;
+    };
   }, []);
 
   useEffect(() => {
@@ -187,6 +205,7 @@ export default function App() {
             setSelectedServerId(best.id);
             setConnectedServerId(best.id);
             setConnectedSeconds(0);
+            connectNativeDns(best);
             return best;
           }
           setScanError(
@@ -283,6 +302,7 @@ export default function App() {
         setSelectedServerId(action.server.id);
         setConnectedServerId(action.server.id);
         setConnectedSeconds(0);
+        connectNativeDns(action.server);
         await runPingScan([action.server], false);
         return;
       }
@@ -296,9 +316,10 @@ export default function App() {
             : DNS_SERVERS.filter((s) => s.category === category);
         await runPingScan(pool.length > 0 ? pool : DNS_SERVERS, true);
       } else {
-        await runPingScan([selectedServer], false);
         setConnectedServerId(selectedServer.id);
         setConnectedSeconds(0);
+        connectNativeDns(selectedServer);
+        await runPingScan([selectedServer], false);
       }
     },
     [autoLowestPing, category, favorites, runPingScan, selectedServer]
@@ -307,15 +328,20 @@ export default function App() {
   const startRewardedAdFlow = useCallback(
     (action: PendingConnectAction) => {
       setPendingConnect(action);
-      const handledNatively = tryShowNativeRewardedVideo((rewarded) => {
-        setShowRewardedVideo(false);
-        if (rewarded) {
-          completeConnection(action);
-        } else {
-          setScanError('برای اتصال باید تبلیغ ویدیویی را تا پایان مشاهده کنید.');
+      const handledNatively = tryShowNativeRewardedVideo(
+        (rewarded) => {
+          setShowRewardedVideo(false);
+          if (rewarded) {
+            completeConnection(action);
+          } else {
+            setScanError('برای اتصال باید تبلیغ ویدیویی را تا پایان مشاهده کنید.');
+          }
+          setPendingConnect(null);
+        },
+        () => {
+          setShowRewardedVideo(true);
         }
-        setPendingConnect(null);
-      });
+      );
 
       if (!handledNatively) {
         setShowRewardedVideo(true);
@@ -328,6 +354,7 @@ export default function App() {
     if (isScanning || showRewardedVideo) return;
     setFailoverNotice(null);
     if (connectedServerId) {
+      disconnectNativeDns();
       setConnectedServerId(null);
       return;
     }
