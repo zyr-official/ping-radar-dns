@@ -43,7 +43,9 @@ declare global {
     TapsellPlus?: TapsellPlusCordova;
     AndroidTapsell?: AndroidTapsellBridge;
     __onTapsellEntryClosed?: () => void;
+    __onTapsellEntryFallback?: () => void;
     __onTapsellRewarded?: (completed: boolean) => void;
+    __onTapsellRewardedFallback?: () => void;
   }
 }
 
@@ -72,7 +74,10 @@ export function hasNativeTapsellBridge(): boolean {
   );
 }
 
-export function tryShowNativeEntryAd(onDone: () => void): boolean {
+export function tryShowNativeEntryAd(
+  onDone: () => void,
+  onFallback?: () => void
+): boolean {
   initTapsellSdk();
 
   if (
@@ -86,16 +91,20 @@ export function tryShowNativeEntryAd(onDone: () => void): boolean {
           responseId,
           undefined,
           () => onDone(),
-          () => onDone()
+          () => (onFallback ? onFallback() : onDone())
         );
       },
-      () => onDone()
+      () => (onFallback ? onFallback() : onDone())
     );
     return true;
   }
 
   if (window.AndroidTapsell?.showEntryImageAd) {
     window.__onTapsellEntryClosed = onDone;
+    window.__onTapsellEntryFallback = () => {
+      if (onFallback) onFallback();
+      else onDone();
+    };
     window.AndroidTapsell.showEntryImageAd(TAPSELL_CONFIG.entryImageZoneId);
     return true;
   }
@@ -104,7 +113,8 @@ export function tryShowNativeEntryAd(onDone: () => void): boolean {
 }
 
 export function tryShowNativeRewardedVideo(
-  onComplete: (rewarded: boolean) => void
+  onComplete: (rewarded: boolean) => void,
+  onFallback?: () => void
 ): boolean {
   initTapsellSdk();
 
@@ -123,16 +133,20 @@ export function tryShowNativeRewardedVideo(
           () => {
             rewarded = true;
           },
-          () => onComplete(false)
+          () => (onFallback ? onFallback() : onComplete(false))
         );
       },
-      () => onComplete(false)
+      () => (onFallback ? onFallback() : onComplete(false))
     );
     return true;
   }
 
   if (window.AndroidTapsell?.showRewardedVideoAd) {
     window.__onTapsellRewarded = onComplete;
+    window.__onTapsellRewardedFallback = () => {
+      if (onFallback) onFallback();
+      else onComplete(false);
+    };
     window.AndroidTapsell.showRewardedVideoAd(
       TAPSELL_CONFIG.connectVideoZoneId
     );
@@ -140,4 +154,4 @@ export function tryShowNativeRewardedVideo(
   }
 
   return false;
-  }
+          }
