@@ -2,41 +2,50 @@ package com.zyrofficial.pingradardns;
 
 import android.app.Activity;
 import android.content.Intent;
+import android.graphics.Color;
 import android.net.VpnService;
 import android.os.Bundle;
+import android.os.Handler;
+import android.os.Looper;
 import android.util.Log;
+import android.util.TypedValue;
+import android.view.Gravity;
+import android.view.View;
+import android.view.ViewGroup;
 import android.webkit.JavascriptInterface;
 import android.webkit.WebView;
+import android.widget.FrameLayout;
+import android.widget.TextView;
 
 import androidx.activity.result.ActivityResultLauncher;
 import androidx.activity.result.contract.ActivityResultContracts;
 import androidx.annotation.NonNull;
 
+import com.adivery.sdk.Adivery;
+import com.adivery.sdk.AdiveryAdListener;
+import com.adivery.sdk.AdiveryNativeAdView;
 import com.getcapacitor.BridgeActivity;
 
 import java.util.ArrayList;
 
-import ir.tapsell.plus.AdRequestCallback;
-import ir.tapsell.plus.AdShowListener;
-import ir.tapsell.plus.TapsellPlus;
-import ir.tapsell.plus.TapsellPlusInitListener;
-import ir.tapsell.plus.model.AdNetworkError;
-import ir.tapsell.plus.model.AdNetworks;
-import ir.tapsell.plus.model.TapsellPlusAdModel;
-import ir.tapsell.plus.model.TapsellPlusErrorModel;
-
 public class MainActivity extends BridgeActivity {
     private static final String TAG = "PingRadarMain";
-    private static final String DEFAULT_APP_KEY =
-            "cidhbdsmrmohtjhcnbqrmcesdjkbfpoteildbghqqnqthksmttcdakqctgnccpfahaibgi";
-    private static final String DEFAULT_ENTRY_ZONE = "6b1d2a5812a52b386e5f0e23";
-    private static final String DEFAULT_VIDEO_ZONE = "6b1d2a8f7f32831103c8a67b";
+    private static final String DEFAULT_APP_ID = "896e0e81-034a-4fde-a7dc-0ec6c5188aa0";
+    private static final String DEFAULT_ENTRY_PLACEMENT = "8cd2e682-3b88-4406-ae35-1da0e6c411e1";
+    private static final String DEFAULT_CONNECT_PLACEMENT = "b4b65a71-d21b-4a4a-b0b4-9ec905f4be19";
+    private static final long AD_WAIT_TIMEOUT_MS = 3500L;
 
-    private volatile boolean tapsellReady = false;
-    private volatile boolean tapsellFailed = false;
-    private volatile String pendingEntryZone = null;
-    private volatile String preloadedEntryResponseId = null;
-    private volatile String preloadedVideoResponseId = null;
+    private final Handler mainHandler = new Handler(Looper.getMainLooper());
+
+    private volatile boolean adiveryConfigured = false;
+    private volatile String activeAdMode = null; // "entry" or "connect"
+    private volatile boolean waitingForAdReturn = false;
+    private volatile boolean wasPausedAfterAdClick = false;
+    private volatile boolean xClickedForCurrentAd = false;
+
+    private FrameLayout adOverlayContainer = null;
+    private AdiveryNativeAdView activeNativeAdView = null;
+    private Runnable loadTimeoutRunnable = null;
 
     private ArrayList<String> pendingDnsList = null;
     private String pendingServerName = "";
@@ -60,163 +69,257 @@ public class MainActivity extends BridgeActivity {
 
         if (getBridge() != null && getBridge().getWebView() != null) {
             WebView webView = getBridge().getWebView();
-            webView.addJavascriptInterface(new NativeTapsellBridge(), "AndroidTapsell");
+            webView.addJavascriptInterface(new NativeAdiveryBridge(), "AndroidAdivery");
             webView.addJavascriptInterface(new NativeDnsBridge(), "AndroidDns");
             webView.reload();
         }
 
-        initTapsellInternal(DEFAULT_APP_KEY);
+        initAdiveryInternal(DEFAULT_APP_ID);
     }
 
-    private void initTapsellInternal(String appKey) {
-        try {
-            TapsellPlus.initialize(this, appKey, new TapsellPlusInitListener() {
-                @Override
-                public void onInitializeSuccess(AdNetworks adNetworks) {
-                    tapsellReady = true;
-                    tapsellFailed = false;
-                    TapsellPlus.setGDPRConsent(MainActivity.this, true);
-                    preloadInterstitial(DEFAULT_ENTRY_ZONE);
-                    preloadRewardedVideo(DEFAULT_VIDEO_ZONE);
+    @Override
+    public void onPause() {
+        super.onPause();
+        if (waitingForAdReturn) {
+            wasPausedAfterAdClick = true;
+        }
+    }
 
-                    if (pendingEntryZone != null) {
-                        String z = pendingEntryZone;
-                        pendingEntryZone = null;
-                        requestAndShowInterstitial(z);
-                    }
+    @Override
+    public void onResume() {
+        super.onResume();
+        if (waitingForAdReturn && wasPausedAfterAdClick) {
+            String finishedMode = activeAdMode;
+            waitingForAdReturn = false;
+            wasPausedAfterAdClick = false;
+            xClickedForCurrentAd = false;
+            hideAndDestroyAdOverlay();
+            dispatchAdSuccess(finishedMode);
+        }
+    }
+
+    @Override
+    public void onDestroy() {
+        cancelLoadTimeout();
+        hideAndDestroyAdOverlay();
+        super.onDestroy();
+    }
+
+    private void initAdiveryInternal(String appId) {
+        if (adiveryConfigured) return;
+        try {
+            String targetAppId = (appId != null && !appId.isEmpty()) ? appId : DEFAULT_APP_ID;
+            Adivery.configure(getApplication(), targetAppId);
+            adiveryConfigured = true;
+        } catch (Exception e) {
+            Log.e(TAG, "Adivery init exception", e);
+        }
+    }
+
+    private void cancelLoadTimeout() {
+        if (loadTimeoutRunnable != null) {
+            mainHandler.removeCallbacks(loadTimeoutRunnable);
+            loadTimeoutRunnable = null;
+        }
+    }
+
+    private void hideAndDestroyAdOverlay() {
+        cancelLoadTimeout();
+        activeAdMode = null;
+        activeNativeAdView = null;
+        if (adOverlayContainer != null) {
+            try {
+                ViewGroup parent = (ViewGroup) adOverlayContainer.getParent();
+                if (parent != null) {
+                    parent.removeView(adOverlayContainer);
+                }
+            } catch (Exception ignored) {
+            }
+            adOverlayContainer = null;
+        }
+    }
+
+    private void dispatchAdSuccess(String mode) {
+        if ("entry".equals(mode)) {
+            evalJs("window.__onAdiveryEntryClosed && window.__onAdiveryEntryClosed();");
+        } else if ("connect".equals(mode)) {
+            evalJs("window.__onAdiveryConnectResult && window.__onAdiveryConnectResult(true);");
+        }
+    }
+
+    private void dispatchAdFallback(String mode) {
+        if ("entry".equals(mode)) {
+            evalJs("window.__onAdiveryEntryFallback && window.__onAdiveryEntryFallback();");
+        } else if ("connect".equals(mode)) {
+            evalJs("window.__onAdiveryConnectFallback && window.__onAdiveryConnectFallback();");
+        }
+    }
+
+    private int dp(int value) {
+        return Math.round(TypedValue.applyDimension(
+                TypedValue.COMPLEX_UNIT_DIP,
+                value,
+                getResources().getDisplayMetrics()
+        ));
+    }
+
+    private void showFullscreenNativeOverlay(String mode, String placementId) {
+        hideAndDestroyAdOverlay();
+
+        activeAdMode = mode;
+        waitingForAdReturn = false;
+        wasPausedAfterAdClick = false;
+        xClickedForCurrentAd = false;
+
+        try {
+            FrameLayout overlay = new FrameLayout(this);
+            overlay.setLayoutParams(new FrameLayout.LayoutParams(
+                    ViewGroup.LayoutParams.MATCH_PARENT,
+                    ViewGroup.LayoutParams.MATCH_PARENT
+            ));
+            overlay.setBackgroundColor(Color.parseColor("#E6040812"));
+            overlay.setClickable(true);
+            overlay.setFocusable(true);
+            // Invisible until ad loads so AdiveryNativeAdView gets measured properly
+            overlay.setVisibility(View.INVISIBLE);
+
+            // Red X Close button at top-left (triggers advertiser site first)
+            TextView closeBtn = new TextView(this);
+            closeBtn.setText("✕");
+            closeBtn.setTextColor(Color.parseColor("#EF4444"));
+            closeBtn.setTextSize(TypedValue.COMPLEX_UNIT_SP, 24);
+            closeBtn.setGravity(Gravity.CENTER);
+            FrameLayout.LayoutParams closeParams = new FrameLayout.LayoutParams(dp(48), dp(48));
+            closeParams.gravity = Gravity.TOP | Gravity.LEFT;
+            closeParams.setMargins(dp(16), dp(20), dp(16), dp(16));
+            closeBtn.setLayoutParams(closeParams);
+
+            // Native Ad View centered in screen
+            AdiveryNativeAdView nativeAdView = new AdiveryNativeAdView(this);
+            FrameLayout.LayoutParams adParams = new FrameLayout.LayoutParams(
+                    ViewGroup.LayoutParams.MATCH_PARENT,
+                    ViewGroup.LayoutParams.WRAP_CONTENT
+            );
+            adParams.gravity = Gravity.CENTER;
+            adParams.setMargins(dp(12), dp(64), dp(12), dp(24));
+            nativeAdView.setLayoutParams(adParams);
+            nativeAdView.setPlacementId(placementId);
+
+            int layoutResId = getResources().getIdentifier(
+                    "adivery_fullscreen_native",
+                    "layout",
+                    getPackageName()
+            );
+            if (layoutResId == 0) {
+                dispatchAdFallback(mode);
+                return;
+            }
+            nativeAdView.setNativeAdLayout(layoutResId);
+
+            nativeAdView.setListener(new AdiveryAdListener() {
+                @Override
+                public void onAdLoaded() {
+                    if (!mode.equals(activeAdMode) || adOverlayContainer == null) return;
+                    cancelLoadTimeout();
+                    overlay.setVisibility(View.VISIBLE);
+                    overlay.bringToFront();
                 }
 
                 @Override
-                public void onInitializeFailed(AdNetworks adNetworks, AdNetworkError adNetworkError) {
-                    tapsellFailed = true;
-                    Log.e(TAG, "Tapsell init failed: " + (adNetworkError != null ? adNetworkError.getErrorMessage() : ""));
-                    if (pendingEntryZone != null) {
-                        pendingEntryZone = null;
-                        evalJs("window.__onTapsellEntryFallback && window.__onTapsellEntryFallback();");
+                public void onAdShown() {
+                    Log.d(TAG, "Adivery native ad shown: " + placementId);
+                }
+
+                @Override
+                public void onAdClicked() {
+                    xClickedForCurrentAd = true;
+                    waitingForAdReturn = true;
+                }
+
+                @Override
+                public void onError(@NonNull String reason) {
+                    Log.w(TAG, "Adivery native ad error (" + placementId + "): " + reason);
+                    if (mode.equals(activeAdMode)) {
+                        hideAndDestroyAdOverlay();
+                        dispatchAdFallback(mode);
                     }
                 }
             });
+
+            closeBtn.setOnClickListener(v -> {
+                if (!xClickedForCurrentAd) {
+                    xClickedForCurrentAd = true;
+                    waitingForAdReturn = true;
+                    wasPausedAfterAdClick = false;
+
+                    boolean triggered = triggerNativeAdClick(nativeAdView);
+                    if (!triggered) {
+                        // Safe exit if ad CTA wasn't bound
+                        waitingForAdReturn = false;
+                        String finishedMode = activeAdMode;
+                        hideAndDestroyAdOverlay();
+                        dispatchAdSuccess(finishedMode);
+                    }
+                } else {
+                    // Second tap always dismisses cleanly if browser intent did not pause activity
+                    waitingForAdReturn = false;
+                    wasPausedAfterAdClick = false;
+                    String finishedMode = activeAdMode;
+                    hideAndDestroyAdOverlay();
+                    dispatchAdSuccess(finishedMode);
+                }
+            });
+
+            overlay.addView(nativeAdView);
+            overlay.addView(closeBtn);
+
+            addContentView(overlay, new ViewGroup.LayoutParams(
+                    ViewGroup.LayoutParams.MATCH_PARENT,
+                    ViewGroup.LayoutParams.MATCH_PARENT
+            ));
+
+            adOverlayContainer = overlay;
+            activeNativeAdView = nativeAdView;
+
+            loadTimeoutRunnable = () -> {
+                if (mode.equals(activeAdMode) && overlay.getVisibility() != View.VISIBLE) {
+                    Log.w(TAG, "Adivery native ad load timeout for " + placementId);
+                    hideAndDestroyAdOverlay();
+                    dispatchAdFallback(mode);
+                }
+            };
+            mainHandler.postDelayed(loadTimeoutRunnable, AD_WAIT_TIMEOUT_MS);
+
+            nativeAdView.post(nativeAdView::loadAd);
         } catch (Exception e) {
-            tapsellFailed = true;
-            Log.e(TAG, "Tapsell init exception", e);
+            Log.e(TAG, "Failed to render Adivery native overlay", e);
+            hideAndDestroyAdOverlay();
+            dispatchAdFallback(mode);
         }
     }
 
-    private void preloadInterstitial(String zoneId) {
-        TapsellPlus.requestInterstitialAd(this, zoneId, new AdRequestCallback() {
-            @Override
-            public void response(TapsellPlusAdModel model) {
-                super.response(model);
-                preloadedEntryResponseId = model.getResponseId();
+    private boolean triggerNativeAdClick(AdiveryNativeAdView nativeAdView) {
+        if (nativeAdView == null) return false;
+        try {
+            int ctaId = getResources().getIdentifier("adivery_call_to_action", "id", getPackageName());
+            if (ctaId != 0) {
+                View cta = nativeAdView.findViewById(ctaId);
+                if (cta != null && cta.performClick()) {
+                    return true;
+                }
             }
-
-            @Override
-            public void error(@NonNull String message) {
-                Log.w(TAG, "Preload interstitial error: " + message);
+            int wrapperId = getResources().getIdentifier("adivery_wrapper", "id", getPackageName());
+            if (wrapperId != 0) {
+                View wrapper = nativeAdView.findViewById(wrapperId);
+                if (wrapper != null && wrapper.performClick()) {
+                    return true;
+                }
             }
-        });
-    }
-
-    private void preloadRewardedVideo(String zoneId) {
-        TapsellPlus.requestRewardedVideoAd(this, zoneId, new AdRequestCallback() {
-            @Override
-            public void response(TapsellPlusAdModel model) {
-                super.response(model);
-                preloadedVideoResponseId = model.getResponseId();
-            }
-
-            @Override
-            public void error(@NonNull String message) {
-                Log.w(TAG, "Preload rewarded error: " + message);
-            }
-        });
-    }
-
-    private void requestAndShowInterstitial(String zoneId) {
-        if (preloadedEntryResponseId != null) {
-            String rid = preloadedEntryResponseId;
-            preloadedEntryResponseId = null;
-            showInterstitialById(rid, zoneId);
-            return;
+            return nativeAdView.performClick();
+        } catch (Exception e) {
+            Log.w(TAG, "triggerNativeAdClick error", e);
+            return false;
         }
-
-        TapsellPlus.requestInterstitialAd(this, zoneId, new AdRequestCallback() {
-            @Override
-            public void response(TapsellPlusAdModel model) {
-                super.response(model);
-                showInterstitialById(model.getResponseId(), zoneId);
-            }
-
-            @Override
-            public void error(@NonNull String message) {
-                Log.w(TAG, "Entry ad error: " + message);
-                evalJs("window.__onTapsellEntryFallback && window.__onTapsellEntryFallback();");
-            }
-        });
-    }
-
-    private void showInterstitialById(String responseId, String zoneId) {
-        TapsellPlus.showInterstitialAd(this, responseId, new AdShowListener() {
-            @Override
-            public void onClosed(TapsellPlusAdModel model) {
-                super.onClosed(model);
-                preloadInterstitial(zoneId);
-                evalJs("window.__onTapsellEntryClosed && window.__onTapsellEntryClosed();");
-            }
-
-            @Override
-            public void onError(TapsellPlusErrorModel err) {
-                super.onError(err);
-                evalJs("window.__onTapsellEntryFallback && window.__onTapsellEntryFallback();");
-            }
-        });
-    }
-
-    private void requestAndShowRewarded(String zoneId) {
-        if (preloadedVideoResponseId != null) {
-            String rid = preloadedVideoResponseId;
-            preloadedVideoResponseId = null;
-            showRewardedById(rid, zoneId);
-            return;
-        }
-
-        TapsellPlus.requestRewardedVideoAd(this, zoneId, new AdRequestCallback() {
-            @Override
-            public void response(TapsellPlusAdModel model) {
-                super.response(model);
-                showRewardedById(model.getResponseId(), zoneId);
-            }
-
-            @Override
-            public void error(@NonNull String message) {
-                Log.w(TAG, "Rewarded ad error: " + message);
-                evalJs("window.__onTapsellRewardedFallback && window.__onTapsellRewardedFallback();");
-            }
-        });
-    }
-
-    private void showRewardedById(String responseId, String zoneId) {
-        final boolean[] rewarded = {false};
-        TapsellPlus.showRewardedVideoAd(this, responseId, new AdShowListener() {
-            @Override
-            public void onRewarded(TapsellPlusAdModel model) {
-                super.onRewarded(model);
-                rewarded[0] = true;
-            }
-
-            @Override
-            public void onClosed(TapsellPlusAdModel model) {
-                super.onClosed(model);
-                preloadRewardedVideo(zoneId);
-                evalJs("window.__onTapsellRewarded && window.__onTapsellRewarded(" + rewarded[0] + ");");
-            }
-
-            @Override
-            public void onError(TapsellPlusErrorModel err) {
-                super.onError(err);
-                evalJs("window.__onTapsellRewardedFallback && window.__onTapsellRewardedFallback();");
-            }
-        });
     }
 
     private void startDnsVpnService(ArrayList<String> dnsList, String serverName) {
@@ -239,41 +342,35 @@ public class MainActivity extends BridgeActivity {
         });
     }
 
-    public class NativeTapsellBridge {
+    public class NativeAdiveryBridge {
         @JavascriptInterface
-        public void initialize(String appKey) {
+        public void configure(String appId) {
+            runOnUiThread(() -> initAdiveryInternal(appId));
+        }
+
+        @JavascriptInterface
+        public void showEntryAd(String placementId) {
             runOnUiThread(() -> {
-                if (!tapsellReady && !tapsellFailed) {
-                    initTapsellInternal(appKey != null && !appKey.isEmpty() ? appKey : DEFAULT_APP_KEY);
+                if (!adiveryConfigured) {
+                    initAdiveryInternal(DEFAULT_APP_ID);
                 }
+                String targetPlacement = (placementId != null && !placementId.isEmpty())
+                        ? placementId
+                        : DEFAULT_ENTRY_PLACEMENT;
+                showFullscreenNativeOverlay("entry", targetPlacement);
             });
         }
 
         @JavascriptInterface
-        public void showEntryImageAd(String zoneId) {
+        public void showConnectAd(String placementId) {
             runOnUiThread(() -> {
-                String z = (zoneId != null && !zoneId.isEmpty()) ? zoneId : DEFAULT_ENTRY_ZONE;
-                if (tapsellFailed) {
-                    evalJs("window.__onTapsellEntryFallback && window.__onTapsellEntryFallback();");
-                    return;
+                if (!adiveryConfigured) {
+                    initAdiveryInternal(DEFAULT_APP_ID);
                 }
-                if (!tapsellReady) {
-                    pendingEntryZone = z;
-                    return;
-                }
-                requestAndShowInterstitial(z);
-            });
-        }
-
-        @JavascriptInterface
-        public void showRewardedVideoAd(String zoneId) {
-            runOnUiThread(() -> {
-                String z = (zoneId != null && !zoneId.isEmpty()) ? zoneId : DEFAULT_VIDEO_ZONE;
-                if (!tapsellReady || tapsellFailed) {
-                    evalJs("window.__onTapsellRewardedFallback && window.__onTapsellRewardedFallback();");
-                    return;
-                }
-                requestAndShowRewarded(z);
+                String targetPlacement = (placementId != null && !placementId.isEmpty())
+                        ? placementId
+                        : DEFAULT_CONNECT_PLACEMENT;
+                showFullscreenNativeOverlay("connect", targetPlacement);
             });
         }
     }
@@ -321,4 +418,4 @@ public class MainActivity extends BridgeActivity {
             return DnsVpnService.isRunning();
         }
     }
-                            }
+        }
