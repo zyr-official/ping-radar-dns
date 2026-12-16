@@ -8,14 +8,14 @@ import {
   Zap,
 } from 'lucide-react';
 import {
-  initTapsellSdk,
+  initAdiverySdk,
+  tryShowNativeConnectAd,
   tryShowNativeEntryAd,
-  tryShowNativeRewardedVideo,
-} from './ads/tapsellBridge';
+} from './ads/adiveryBridge';
 import {
-  EntryImageAdModal,
-  RewardedVideoAdModal,
-} from './components/TapsellAdModal';
+  ConnectAdModal,
+  EntryAdModal,
+} from './components/AdiveryAdModal';
 import {
   formatActiveSlotLabel,
   ServerListPanel,
@@ -70,10 +70,11 @@ export default function App() {
   const [sheetOpen, setSheetOpen] = useState(false);
   const [connectedSeconds, setConnectedSeconds] = useState(0);
 
+  // Adivery Ad States
   const [showEntryAd, setShowEntryAd] = useState(false);
   const [pendingConnect, setPendingConnect] =
     useState<PendingConnectAction | null>(null);
-  const [showRewardedVideo, setShowRewardedVideo] = useState(false);
+  const [showConnectAd, setShowConnectAd] = useState(false);
   const entryTriggeredRef = useRef(false);
 
   const selectedServer = useMemo(
@@ -90,10 +91,11 @@ export default function App() {
     [connectedServerId]
   );
 
+  // Initialize Adivery & Trigger Entry Ad on App Launch
   useEffect(() => {
     if (entryTriggeredRef.current) return;
     entryTriggeredRef.current = true;
-    initTapsellSdk();
+    initAdiverySdk();
     const handledNatively = tryShowNativeEntryAd(
       () => {
         setShowEntryAd(false);
@@ -107,6 +109,7 @@ export default function App() {
     }
   }, []);
 
+  // Listen to native Android VpnService state callbacks
   useEffect(() => {
     window.__onNativeDnsState = (connected: boolean, message?: string) => {
       if (!connected) {
@@ -119,6 +122,7 @@ export default function App() {
     };
   }, []);
 
+  // Live connection timer when connected
   useEffect(() => {
     if (!connectedServerId) {
       setConnectedSeconds(0);
@@ -225,11 +229,13 @@ export default function App() {
     [pingMap]
   );
 
+  // Initial background ping check on mount
   useEffect(() => {
     runPingScan(DNS_SERVERS, false);
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, []);
 
+  // Automatic Background Failover Watchdog every 18s while connected
   useEffect(() => {
     if (!connectedServer) return;
 
@@ -325,40 +331,40 @@ export default function App() {
     [autoLowestPing, category, favorites, runPingScan, selectedServer]
   );
 
-  const startRewardedAdFlow = useCallback(
+  const startConnectAdFlow = useCallback(
     (action: PendingConnectAction) => {
       setPendingConnect(action);
-      const handledNatively = tryShowNativeRewardedVideo(
-        (rewarded) => {
-          setShowRewardedVideo(false);
-          if (rewarded) {
+      const handledNatively = tryShowNativeConnectAd(
+        (completed) => {
+          setShowConnectAd(false);
+          if (completed) {
             completeConnection(action);
           } else {
-            setScanError('برای اتصال باید تبلیغ ویدیویی را تا پایان مشاهده کنید.');
+            setScanError('برای اتصال باید تبلیغ را تا پایان مشاهده کنید.');
           }
           setPendingConnect(null);
         },
         () => {
-          setShowRewardedVideo(true);
+          setShowConnectAd(true);
         }
       );
 
       if (!handledNatively) {
-        setShowRewardedVideo(true);
+        setShowConnectAd(true);
       }
     },
     [completeConnection]
   );
 
   const handlePowerPress = async () => {
-    if (isScanning || showRewardedVideo) return;
+    if (isScanning || showConnectAd) return;
     setFailoverNotice(null);
     if (connectedServerId) {
       disconnectNativeDns();
       setConnectedServerId(null);
       return;
     }
-    startRewardedAdFlow({ type: 'auto' });
+    startConnectAdFlow({ type: 'auto' });
   };
 
   const handleSwitchToBackup = async () => {
@@ -378,11 +384,12 @@ export default function App() {
   const handleSelectServer = async (server: DnsServerItem) => {
     setFailoverNotice(null);
     setSheetOpen(false);
+    // If already connected, allow seamless switch; if disconnected, require connect ad gate
     if (connectedServerId) {
       await completeConnection({ type: 'server', server });
     } else {
       setSelectedServerId(server.id);
-      startRewardedAdFlow({ type: 'server', server });
+      startConnectAdFlow({ type: 'server', server });
     }
   };
 
@@ -390,7 +397,7 @@ export default function App() {
     ? pingMap[connectedServer.id]
     : pingMap[selectedServer.id];
 
-  const rewardedTargetLabel =
+  const connectAdTargetLabel =
     pendingConnect?.type === 'server'
       ? pendingConnect.server.name
       : autoLowestPing
@@ -399,6 +406,7 @@ export default function App() {
 
   return (
     <div className="min-h-screen w-full bg-[#090E1A] text-slate-100 flex flex-col">
+      {/* Compact Top Bar */}
       <header className="sticky top-0 z-20 bg-[#090E1A]/90 backdrop-blur-md border-b border-slate-800/80 px-4 sm:px-8 h-14 flex items-center justify-between gap-4">
         <div className="flex items-center gap-2.5 shrink-0">
           <div className="w-8 h-8 rounded-xl bg-sky-500/15 border border-sky-500/30 flex items-center justify-center">
@@ -429,8 +437,11 @@ export default function App() {
         </div>
       </header>
 
+      {/* Main Responsive Workspace */}
       <main className="flex-1 w-full max-w-7xl mx-auto p-4 sm:p-6 lg:p-8 grid grid-cols-1 lg:grid-cols-12 gap-6 items-stretch">
+        {/* Power Hub Column */}
         <section className="lg:col-span-5 bg-[#111827] border border-slate-800 rounded-3xl p-6 sm:p-8 flex flex-col justify-between items-center text-center">
+          {/* Connection Status Readout (ZERO IPs) */}
           <div className="w-full max-w-xs border border-slate-800 bg-[#090E1A] rounded-2xl px-5 py-3.5">
             <div className="text-xs text-slate-400 mb-1">وضعیت اتصال</div>
             {isScanning && !connectedServer ? (
@@ -475,6 +486,7 @@ export default function App() {
             )}
           </div>
 
+          {/* Centerpiece Power Button */}
           <div className="my-7 flex flex-col items-center">
             <button
               type="button"
@@ -507,6 +519,7 @@ export default function App() {
               </span>
             </button>
 
+            {/* Auto Lowest Ping Mode Switch */}
             <div className="mt-6 flex items-center gap-1.5 p-1 bg-[#090E1A] border border-slate-800 rounded-xl">
               <button
                 type="button"
@@ -557,6 +570,7 @@ export default function App() {
             </div>
           )}
 
+          {/* Selected Server Bar (ZERO IPs) */}
           <div className="w-full space-y-2.5">
             <div className="flex items-center justify-center gap-3 text-xs text-slate-300">
               <span className="h-px flex-1 bg-slate-800" />
@@ -607,6 +621,7 @@ export default function App() {
           </div>
         </section>
 
+        {/* Desktop Always-Visible Server Directory (7 cols) */}
         <section className="hidden lg:flex lg:col-span-7 bg-[#111827] border border-slate-800 rounded-3xl p-6 flex-col h-[calc(100vh-8rem)] min-h-[620px]">
           <ServerListPanel
             servers={DNS_SERVERS}
@@ -626,6 +641,7 @@ export default function App() {
         </section>
       </main>
 
+      {/* Mobile Bottom Sheet for Server Selection */}
       {sheetOpen && (
         <div
           className="fixed inset-0 z-40 lg:hidden bg-black/65 backdrop-blur-sm flex flex-col justify-end"
@@ -658,25 +674,27 @@ export default function App() {
         </div>
       )}
 
+      {/* Adivery App Launch Ad Gate */}
       {showEntryAd && (
-        <EntryImageAdModal onFinish={() => setShowEntryAd(false)} />
+        <EntryAdModal onFinish={() => setShowEntryAd(false)} />
       )}
 
-      {showRewardedVideo && pendingConnect && (
-        <RewardedVideoAdModal
-          targetLabel={rewardedTargetLabel}
-          onRewarded={() => {
+      {/* Adivery Pre-Connect Ad Gate */}
+      {showConnectAd && pendingConnect && (
+        <ConnectAdModal
+          targetLabel={connectAdTargetLabel}
+          onComplete={() => {
             const action = pendingConnect;
-            setShowRewardedVideo(false);
+            setShowConnectAd(false);
             setPendingConnect(null);
             completeConnection(action);
           }}
           onCancel={() => {
-            setShowRewardedVideo(false);
+            setShowConnectAd(false);
             setPendingConnect(null);
           }}
         />
       )}
     </div>
   );
-      }
+    }
