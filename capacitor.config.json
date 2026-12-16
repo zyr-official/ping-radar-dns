@@ -1,9 +1,9 @@
 {
-  "appId": "com.pingradar.dns",
-  "appName": "PingRadarDNS",
+  "appId": "com.zyrofficial.pingradardns",
+  "appName": "رادار پینگ",
   "webDir": "dist",
   "server": {
     "url": "https://ais-pre-winh6oalqdlezd6rzu2leh-783076820611.europe-west1.run.app",
-    "cleartext": false
+    "cleartext": true
   }
 }
