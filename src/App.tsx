@@ -21,6 +21,7 @@ import {
   ServerListPanel,
 } from './components/ServerListPanel';
 import { DNS_SERVERS } from './dns/providers';
+import { benchmarkFromDevice } from './dns/clientProbe';
 import { DnsServerItem, PingResult, ServerCategory } from './dns/types';
 
 const FAVORITES_KEY = 'ping_radar_favorites_v1';
@@ -136,29 +137,36 @@ export default function App() {
       setScanError(null);
 
       try {
-        const res = await fetch('/api/dns/benchmark', {
-          method: 'POST',
-          headers: { 'Content-Type': 'application/json' },
-          body: JSON.stringify({
-            domain: 'cloudflare.com',
-            items: pool.map((s) => ({
-              id: s.id,
-              ip: s.resolverIp,
-              backupIps: s.backupIps,
-            })),
-          }),
-        });
+        let results: PingResult[] | null = null;
+        try {
+          const res = await fetch('/api/dns/benchmark', {
+            method: 'POST',
+            headers: { 'Content-Type': 'application/json' },
+            body: JSON.stringify({
+              domain: 'cloudflare.com',
+              items: pool.map((s) => ({
+                id: s.id,
+                ip: s.resolverIp,
+                backupIps: s.backupIps,
+              })),
+            }),
+          });
+          if (res.ok) {
+            const payload = (await res.json()) as { results?: PingResult[] };
+            if (Array.isArray(payload.results)) {
+              results = payload.results;
+            }
+          }
+        } catch {
+          // Standalone APK has no Express backend; fall back to device probe
+        }
 
-        const payload = (await res.json()) as {
-          results?: PingResult[];
-          error?: string;
-        };
-        if (!res.ok || !payload.results) {
-          throw new Error(payload.error || 'خطا در اندازه‌گیری پینگ سرورها');
+        if (!results) {
+          results = await benchmarkFromDevice(pool);
         }
 
         const nextMap: Record<string, PingResult> = { ...pingMap };
-        for (const r of payload.results) {
+        for (const r of results) {
           nextMap[r.id] = r;
         }
         setPingMap(nextMap);
@@ -208,22 +216,34 @@ export default function App() {
 
     const watchdog = setInterval(async () => {
       try {
-        const res = await fetch('/api/dns/benchmark', {
-          method: 'POST',
-          headers: { 'Content-Type': 'application/json' },
-          body: JSON.stringify({
-            domain: 'cloudflare.com',
-            items: [
-              {
-                id: connectedServer.id,
-                ip: connectedServer.resolverIp,
-                backupIps: connectedServer.backupIps,
-              },
-            ],
-          }),
-        });
-        const payload = (await res.json()) as { results?: PingResult[] };
-        const check = payload.results?.[0];
+        let check: PingResult | undefined;
+        try {
+          const res = await fetch('/api/dns/benchmark', {
+            method: 'POST',
+            headers: { 'Content-Type': 'application/json' },
+            body: JSON.stringify({
+              domain: 'cloudflare.com',
+              items: [
+                {
+                  id: connectedServer.id,
+                  ip: connectedServer.resolverIp,
+                  backupIps: connectedServer.backupIps,
+                },
+              ],
+            }),
+          });
+          if (res.ok) {
+            const payload = (await res.json()) as { results?: PingResult[] };
+            check = payload.results?.[0];
+          }
+        } catch {
+          // Standalone APK fallback
+        }
+
+        if (!check) {
+          const localRes = await benchmarkFromDevice([connectedServer]);
+          check = localRes[0];
+        }
         if (!check) return;
 
         setPingMap((prev) => ({ ...prev, [check.id]: check }));
@@ -632,4 +652,4 @@ export default function App() {
       )}
     </div>
   );
-    }
+      }
