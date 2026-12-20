@@ -53,22 +53,41 @@ jobs:
           node android-native/patch-android.mjs
           npx cap sync android
 
-      - name: Build Debug APK
-        working-directory: android
+      - name: Prepare release signing key
+        env:
+          KEYSTORE_BASE64: ${{ secrets.KEYSTORE_BASE64 }}
         run: |
-          chmod +x gradlew
-          ./gradlew assembleDebug --no-daemon
-          cp app/build/outputs/apk/debug/app-debug.apk ../ping-radar-dns.apk
+          test -n "$KEYSTORE_BASE64" || { echo "Missing KEYSTORE_BASE64 secret"; exit 1; }
+          mkdir -p "$RUNNER_TEMP/android-signing"
+          printf '%s' "$KEYSTORE_BASE64" | base64 --decode > "$RUNNER_TEMP/android-signing/ping-radar-release.jks"
+          test -s "$RUNNER_TEMP/android-signing/ping-radar-release.jks"
 
-      - name: Upload APK artifact
+      - name: Configure Android release signing
+        run: node android-native/configure-signing.mjs
+
+      - name: Build signed Release APK
+        working-directory: android
+        env:
+          ANDROID_KEYSTORE_PATH: ${{ runner.temp }}/android-signing/ping-radar-release.jks
+          ANDROID_KEYSTORE_PASSWORD: ${{ secrets.KEYSTORE_PASSWORD }}
+          ANDROID_KEY_PASSWORD: ${{ secrets.KEY_PASSWORD }}
+          ANDROID_KEY_ALIAS: ${{ secrets.KEY_ALIAS }}
+        run: |
+          test -n "$ANDROID_KEYSTORE_PASSWORD"
+          test -n "$ANDROID_KEY_PASSWORD"
+          test -n "$ANDROID_KEY_ALIAS"
+          chmod +x gradlew
+          ./gradlew assembleRelease --no-daemon
+          cp app/build/outputs/apk/release/app-release.apk ../ping-radar-dns-release.apk
+
+      - name: Verify APK signature
+        run: |
+          APKSIGNER=$(find "$ANDROID_HOME/build-tools" -name apksigner | sort -V | tail -n 1)
+          test -n "$APKSIGNER"
+          "$APKSIGNER" verify --verbose ping-radar-dns-release.apk
+
+      - name: Upload signed Release APK
         uses: actions/upload-artifact@v4
         with:
-          name: ping-radar-dns-apk
-          path: ping-radar-dns.apk
-
-      - name: Publish APK to GitHub Release
-        uses: softprops/action-gh-release@v2
-        with:
-          tag_name: latest
-          name: Ping Radar DNS APK
-          files: ping-radar-dns.apk
+          name: ping-radar-dns-release
+          path: ping-radar-dns-release.apk
