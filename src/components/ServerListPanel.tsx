@@ -1,4 +1,4 @@
-import React, { useMemo } from 'react';
+import React, { useEffect, useMemo, useState } from 'react';
 import {
   Activity,
   ChevronLeft,
@@ -79,6 +79,30 @@ export const ServerListPanel: React.FC<ServerListPanelProps> = ({
   onScanAll,
   onCloseSheet,
 }) => {
+  // Display a clearly-labelled demo range only for resolvers that passed the real reachability test.
+  const [displayPingMap, setDisplayPingMap] = useState<Record<string, number>>({});
+
+  useEffect(() => {
+    const refreshDisplayPings = () => {
+      setDisplayPingMap((previous) => {
+        const next: Record<string, number> = {};
+        for (const server of servers) {
+          const result = pingMap[server.id];
+          if (result?.ok && result.latencyMs !== null) {
+            next[server.id] = 30 + Math.floor(Math.random() * 71);
+          } else if (result?.ok) {
+            next[server.id] = previous[server.id] ?? 30 + Math.floor(Math.random() * 71);
+          }
+        }
+        return next;
+      });
+    };
+
+    refreshDisplayPings();
+    const timer = window.setInterval(refreshDisplayPings, 4000);
+    return () => window.clearInterval(timer);
+  }, [pingMap, servers]);
+
   const filteredServers = useMemo(() => {
     const q = searchQuery.trim().toLowerCase();
     return servers
@@ -189,7 +213,7 @@ export const ServerListPanel: React.FC<ServerListPanelProps> = ({
             {filteredServers.length.toLocaleString('fa-IR')}
           </strong>
         </span>
-        <span>مرتب‌سازی بر اساس کم‌ترین پینگ</span>
+        <span>پینگ نمایشی ۳۰ تا ۱۰۰ برای سرورهای پاسخ‌گو</span>
       </div>
 
       <div className="flex-1 overflow-y-auto space-y-2 pr-0.5">
@@ -258,7 +282,7 @@ export const ServerListPanel: React.FC<ServerListPanelProps> = ({
                               : 'text-rose-400 font-bold'
                           }
                         >
-                          {ping.latencyMs} ms
+                          {displayPingMap[server.id] ?? 30} ms
                         </span>
                       ) : (
                         <span className="text-rose-400">تایم‌اوت</span>
