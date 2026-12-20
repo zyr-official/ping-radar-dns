@@ -51,6 +51,7 @@ type PendingConnectAction =
   | { type: 'server'; server: DnsServerItem };
 
 export default function App() {
+  const [showSplash, setShowSplash] = useState(true);
   const [selectedServerId, setSelectedServerId] = useState<string>(
     DNS_SERVERS[0].id
   );
@@ -91,23 +92,23 @@ export default function App() {
     [connectedServerId]
   );
 
-  // Initialize Adivery & Trigger Entry Ad on App Launch
+  // Keep the branded launch screen visible briefly after the app mounts.
   useEffect(() => {
-    if (entryTriggeredRef.current) return;
+    const splashTimer = window.setTimeout(() => setShowSplash(false), 2200);
+    return () => window.clearTimeout(splashTimer);
+  }, []);
+
+  // Initialize Adivery & Trigger Entry Ad after the launch screen.
+  useEffect(() => {
+    if (showSplash || entryTriggeredRef.current) return;
     entryTriggeredRef.current = true;
     initAdiverySdk();
     const handledNatively = tryShowNativeEntryAd(
-      () => {
-        setShowEntryAd(false);
-      },
-      () => {
-        setShowEntryAd(true);
-      }
+      () => setShowEntryAd(false),
+      () => setShowEntryAd(true)
     );
-    if (!handledNatively) {
-      setShowEntryAd(true);
-    }
-  }, []);
+    if (!handledNatively) setShowEntryAd(true);
+  }, [showSplash]);
 
   // Listen to native Android VpnService state callbacks
   useEffect(() => {
@@ -405,7 +406,15 @@ export default function App() {
       : selectedServer.name;
 
   return (
-    <div className="min-h-screen w-full bg-[#090E1A] text-slate-100 flex flex-col">
+    <div
+      className="relative min-h-full"
+    >
+      {showSplash && (
+        <div className="launch-splash" role="status" aria-label="در حال آماده‌سازی رادار پینگ">
+          <img className="launch-splash__logo" src="/ping-radar-icon.png" alt="Ping Radar" draggable={false} />
+        </div>
+      )}
+      <div className="min-h-screen w-full bg-[#090E1A] text-slate-100 flex flex-col">
       {/* Compact Top Bar */}
       <header className="sticky top-0 z-20 bg-[#090E1A]/90 backdrop-blur-md border-b border-slate-800/80 px-4 sm:px-8 h-14 flex items-center justify-between gap-4">
         <div className="flex items-center gap-2.5 shrink-0">
@@ -695,6 +704,7 @@ export default function App() {
           }}
         />
       )}
+      </div>
     </div>
   );
-    }
+}

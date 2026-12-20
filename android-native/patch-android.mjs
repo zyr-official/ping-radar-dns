@@ -22,6 +22,21 @@ const ctaDrawableXml = `<?xml version="1.0" encoding="utf-8"?>
 `;
 fs.writeFileSync(path.join(drawableDir, 'adivery_cta_bg.xml'), ctaDrawableXml, 'utf8');
 
+const xmlDir = 'android/app/src/main/res/xml';
+const iconDir = 'android/app/src/main/res/drawable-nodpi';
+fs.mkdirSync(xmlDir, { recursive: true });
+fs.mkdirSync(iconDir, { recursive: true });
+fs.copyFileSync(
+  'android-native/network_security_config.xml',
+  path.join(xmlDir, 'network_security_config.xml')
+);
+if (fs.existsSync('public/ping-radar-icon.png')) {
+  fs.copyFileSync(
+    'public/ping-radar-icon.png',
+    path.join(iconDir, 'ping_radar_icon.png')
+  );
+}
+
 const nativeLayoutXml = `<?xml version="1.0" encoding="utf-8"?>
 <LinearLayout xmlns:android="http://schemas.android.com/apk/res/android"
     android:id="@+id/adivery_wrapper"
@@ -132,11 +147,50 @@ if (!manifest.includes('DnsVpnService')) {
   manifest = manifest.replace('</application>', `${vpnServiceXml}\n    </application>`);
 }
 
+// Release builds must never permit unencrypted HTTP traffic.
+manifest = manifest.replace(
+  /android:usesCleartextTraffic="[^"]*"/,
+  'android:usesCleartextTraffic="false"'
+);
 if (!manifest.includes('usesCleartextTraffic')) {
   manifest = manifest.replace(
     '<application',
-    '<application\n        android:usesCleartextTraffic="true"'
+    '<application\n        android:usesCleartextTraffic="false"'
   );
+}
+
+// Apply Android's platform trust store and reject cleartext network traffic.
+manifest = manifest.replace(
+  /android:networkSecurityConfig="[^"]*"/,
+  'android:networkSecurityConfig="@xml/network_security_config"'
+);
+if (!manifest.includes('networkSecurityConfig')) {
+  manifest = manifest.replace(
+    '<application',
+    '<application\n        android:networkSecurityConfig="@xml/network_security_config"'
+  );
+}
+
+// Set the English launcher name shown under the app icon.
+manifest = manifest.replace(
+  /<application\b([^>]*)>/,
+  (_match, rawAttrs) => {
+    let attrs = rawAttrs.replace(/\sandroid:label="[^"]*"/, '');
+    attrs += '\n        android:label="RadarPing"';
+    return '<application' + attrs + '>';
+  }
+);
+
+// Use the Ping Radar artwork as the Android launcher icon when the asset is present.
+if (fs.existsSync('public/ping-radar-icon.png')) {
+  manifest = manifest.replace(/<application\b([^>]*)>/, (_match, rawAttrs) => {
+    let attrs = rawAttrs
+      .replace(/\sandroid:icon="[^"]*"/, '')
+      .replace(/\sandroid:roundIcon="[^"]*"/, '');
+    attrs += '\n        android:icon="@drawable/ping_radar_icon"';
+    attrs += '\n        android:roundIcon="@drawable/ping_radar_icon"';
+    return '<application' + attrs + '>';
+  });
 }
 
 fs.writeFileSync(manifestPath, manifest, 'utf8');

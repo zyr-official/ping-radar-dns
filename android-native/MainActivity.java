@@ -67,6 +67,11 @@ public class MainActivity extends BridgeActivity {
     protected void onCreate(Bundle savedInstanceState) {
         super.onCreate(savedInstanceState);
 
+        // Keep WebView remote debugging disabled in production builds.
+        if (!BuildConfig.DEBUG) {
+            WebView.setWebContentsDebuggingEnabled(false);
+        }
+
         if (getBridge() != null && getBridge().getWebView() != null) {
             WebView webView = getBridge().getWebView();
             webView.addJavascriptInterface(new NativeAdiveryBridge(), "AndroidAdivery");
