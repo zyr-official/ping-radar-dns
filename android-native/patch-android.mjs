@@ -173,10 +173,10 @@ if (!manifest.includes('networkSecurityConfig')) {
 
 // Set the English launcher name shown under the app icon.
 manifest = manifest.replace(
-  /<application\\b([^>]*)>/,
+  /<application\b([^>]*)>/,
   (_match, rawAttrs) => {
-    let attrs = rawAttrs.replace(/\\sandroid:label="[^"]*"/, '');
-    attrs += '\\n        android:label="Ping Radar"';
+    let attrs = rawAttrs.replace(/\sandroid:label="[^"]*"/, '');
+    attrs += '\n        android:label="Ping Radar"';
     return '<application' + attrs + '>';
   }
 );
