@@ -176,7 +176,7 @@ manifest = manifest.replace(
   /<application\b([^>]*)>/,
   (_match, rawAttrs) => {
     let attrs = rawAttrs.replace(/\sandroid:label="[^"]*"/, '');
-    attrs += '\n        android:label="Ping Radar"';
+    attrs += '\n        android:label="RadarPing"';
     return '<application' + attrs + '>';
   }
 );
