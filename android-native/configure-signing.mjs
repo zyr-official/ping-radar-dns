@@ -21,7 +21,7 @@ if (!gradle.includes('signingConfigs {')) {
 
 const buildTypesStart = gradle.indexOf('buildTypes {');
 if (buildTypesStart < 0) throw new Error('Could not find buildTypes block in app/build.gradle');
-const releaseMatch = /release\\s*\\{/m.exec(gradle.slice(buildTypesStart));
+const releaseMatch = /release\s*\{/m.exec(gradle.slice(buildTypesStart));
 if (!releaseMatch) throw new Error('Could not find release buildType in app/build.gradle');
 const afterOpen = buildTypesStart + releaseMatch.index + releaseMatch[0].length;
 const tail = gradle.slice(afterOpen);
