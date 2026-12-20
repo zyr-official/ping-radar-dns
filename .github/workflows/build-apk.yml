@@ -50,8 +50,8 @@ jobs:
           npm install --no-save --legacy-peer-deps @capacitor/core@6 @capacitor/cli@6 @capacitor/android@6
           rm -rf android
           npx cap add android
-          node android-native/patch-android.mjs
           npx cap sync android
+          node android-native/patch-android.mjs
 
       - name: Prepare release signing key
         env:
