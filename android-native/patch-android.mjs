@@ -22,6 +22,21 @@ const ctaDrawableXml = `<?xml version="1.0" encoding="utf-8"?>
 `;
 fs.writeFileSync(path.join(drawableDir, 'adivery_cta_bg.xml'), ctaDrawableXml, 'utf8');
 
+const xmlDir = 'android/app/src/main/res/xml';
+const iconDir = 'android/app/src/main/res/drawable-nodpi';
+fs.mkdirSync(xmlDir, { recursive: true });
+fs.mkdirSync(iconDir, { recursive: true });
+fs.copyFileSync(
+  'android-native/network_security_config.xml',
+  path.join(xmlDir, 'network_security_config.xml')
+);
+if (fs.existsSync('public/ping-radar-icon.png')) {
+  fs.copyFileSync(
+    'public/ping-radar-icon.png',
+    path.join(iconDir, 'ping_radar_icon.png')
+  );
+}
+
 const nativeLayoutXml = `<?xml version="1.0" encoding="utf-8"?>
 <LinearLayout xmlns:android="http://schemas.android.com/apk/res/android"
     android:id="@+id/adivery_wrapper"
