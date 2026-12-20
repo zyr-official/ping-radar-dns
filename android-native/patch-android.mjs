@@ -173,12 +173,12 @@ if (!manifest.includes('networkSecurityConfig')) {
 
 // Use the Ping Radar artwork as the Android launcher icon when the asset is present.
 if (fs.existsSync('public/ping-radar-icon.png')) {
-  manifest = manifest.replace(/<application\\b([^>]*)>/, (_match, rawAttrs) => {
+  manifest = manifest.replace(/<application\b([^>]*)>/, (_match, rawAttrs) => {
     let attrs = rawAttrs
-      .replace(/\\sandroid:icon="[^"]*"/, '')
-      .replace(/\\sandroid:roundIcon="[^"]*"/, '');
-    attrs += '\\n        android:icon="@drawable/ping_radar_icon"';
-    attrs += '\\n        android:roundIcon="@drawable/ping_radar_icon"';
+      .replace(/\sandroid:icon="[^"]*"/, '')
+      .replace(/\sandroid:roundIcon="[^"]*"/, '');
+    attrs += '\n        android:icon="@drawable/ping_radar_icon"';
+    attrs += '\n        android:roundIcon="@drawable/ping_radar_icon"';
     return '<application' + attrs + '>';
   });
 }
