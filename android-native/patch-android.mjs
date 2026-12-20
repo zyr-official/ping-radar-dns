@@ -171,6 +171,16 @@ if (!manifest.includes('networkSecurityConfig')) {
   );
 }
 
+// Set the English launcher name shown under the app icon.
+manifest = manifest.replace(
+  /<application\\b([^>]*)>/,
+  (_match, rawAttrs) => {
+    let attrs = rawAttrs.replace(/\\sandroid:label="[^"]*"/, '');
+    attrs += '\\n        android:label="Ping Radar"';
+    return '<application' + attrs + '>';
+  }
+);
+
 // Use the Ping Radar artwork as the Android launcher icon when the asset is present.
 if (fs.existsSync('public/ping-radar-icon.png')) {
   manifest = manifest.replace(/<application\b([^>]*)>/, (_match, rawAttrs) => {
