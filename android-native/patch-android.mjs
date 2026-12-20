@@ -132,10 +132,27 @@ if (!manifest.includes('DnsVpnService')) {
   manifest = manifest.replace('</application>', `${vpnServiceXml}\n    </application>`);
 }
 
+// Release builds must never permit unencrypted HTTP traffic.
+manifest = manifest.replace(
+  /android:usesCleartextTraffic="[^"]*"/,
+  'android:usesCleartextTraffic="false"'
+);
 if (!manifest.includes('usesCleartextTraffic')) {
   manifest = manifest.replace(
     '<application',
-    '<application\n        android:usesCleartextTraffic="true"'
+    '<application\n        android:usesCleartextTraffic="false"'
+  );
+}
+
+// Apply Android's platform trust store and reject cleartext network traffic.
+manifest = manifest.replace(
+  /android:networkSecurityConfig="[^"]*"/,
+  'android:networkSecurityConfig="@xml/network_security_config"'
+);
+if (!manifest.includes('networkSecurityConfig')) {
+  manifest = manifest.replace(
+    '<application',
+    '<application\n        android:networkSecurityConfig="@xml/network_security_config"'
   );
 }
 
