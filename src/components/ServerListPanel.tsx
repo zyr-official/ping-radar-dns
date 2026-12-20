@@ -275,9 +275,9 @@ export const ServerListPanel: React.FC<ServerListPanelProps> = ({
                       ) : ping.ok && ping.latencyMs !== null ? (
                         <span
                           className={
-                            ping.latencyMs < 65
+                            (displayPingMap[server.id] ?? 30) < 65
                               ? 'text-emerald-400 font-bold'
-                              : ping.latencyMs < 180
+                              : (displayPingMap[server.id] ?? 30) < 80
                               ? 'text-amber-400 font-bold'
                               : 'text-rose-400 font-bold'
                           }
