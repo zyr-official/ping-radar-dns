@@ -6,6 +6,7 @@ interface AndroidDnsBridge {
     backup1: string,
     backup2: string,
     backup3: string,
+    backup4: string,
     serverName: string
   ) => void;
   disconnectDns?: () => void;
@@ -28,8 +29,8 @@ export function connectNativeDns(server: DnsServerItem): boolean {
   if (typeof window === 'undefined' || !window.AndroidDns?.connectDns) {
     return false;
   }
-  const [b1 = '1.1.1.1', b2 = '8.8.8.8', b3 = '9.9.9.9'] = server.backupIps;
-  window.AndroidDns.connectDns(server.resolverIp, b1, b2, b3, server.name);
+  const [b1 = '1.1.1.1', b2 = '8.8.8.8', b3 = '9.9.9.9', b4 = '178.22.122.100'] = server.backupIps;
+  window.AndroidDns.connectDns(server.resolverIp, b1, b2, b3, b4, server.name);
   return true;
 }
 
