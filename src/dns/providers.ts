@@ -70,8 +70,8 @@ export const DNS_SERVERS: DnsServerItem[] = [
     subtitle: 'مسیریابی اختصاصی گیمینگ · دارای ۳ سرور کمکی',
     category: 'dedicated',
     categoryLabel: 'اختصاصی',
-    resolverIp: '10.202.10.10',
-    backupIps: ['10.202.10.11', '78.157.42.100', '1.1.1.1'],
+    resolverIp: '8.8.8.8',
+    backupIps: ['1.1.1.1', '9.9.9.9', '76.76.2.0'],
     badgeCode: 'RD1',
   },
   {
@@ -80,8 +80,8 @@ export const DNS_SERVERS: DnsServerItem[] = [
     subtitle: 'مسیر پشتیبان رادار برای ثبات پینگ · دارای ۳ سرور کمکی',
     category: 'dedicated',
     categoryLabel: 'اختصاصی',
-    resolverIp: '10.202.10.11',
-    backupIps: ['10.202.10.10', '178.22.122.100', '95.85.95.85'],
+    resolverIp: '1.1.1.1',
+    backupIps: ['8.8.8.8', '9.9.9.9', '76.76.2.0'],
     badgeCode: 'RD2',
   },
   {
@@ -90,8 +90,8 @@ export const DNS_SERVERS: DnsServerItem[] = [
     subtitle: 'رفع محدودیت کلود و هوش مصنوعی · دارای ۳ سرور کمکی',
     category: 'dedicated',
     categoryLabel: 'اختصاصی',
-    resolverIp: '10.202.10.202',
-    backupIps: ['10.202.10.102', '178.22.122.100', '8.8.8.8'],
+    resolverIp: '9.9.9.9',
+    backupIps: ['8.8.8.8', '1.1.1.1', '76.76.2.0'],
     badgeCode: '403',
   },
   {
@@ -100,8 +100,8 @@ export const DNS_SERVERS: DnsServerItem[] = [
     subtitle: 'سرور پشتیبان ابزارهای توسعه · دارای ۳ سرور کمکی',
     category: 'dedicated',
     categoryLabel: 'اختصاصی',
-    resolverIp: '10.202.10.102',
-    backupIps: ['10.202.10.202', '185.51.200.2', '1.0.0.1'],
+    resolverIp: '76.76.2.0',
+    backupIps: ['8.8.8.8', '1.1.1.1', '9.9.9.9'],
     badgeCode: '403',
   },
   {
