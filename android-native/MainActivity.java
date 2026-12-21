@@ -385,6 +385,7 @@ public class MainActivity extends BridgeActivity {
                 String backup1,
                 String backup2,
                 String backup3,
+                String backup4,
                 String serverName
         ) {
             runOnUiThread(() -> {
@@ -393,6 +394,7 @@ public class MainActivity extends BridgeActivity {
                 if (backup1 != null && !backup1.trim().isEmpty()) list.add(backup1.trim());
                 if (backup2 != null && !backup2.trim().isEmpty()) list.add(backup2.trim());
                 if (backup3 != null && !backup3.trim().isEmpty()) list.add(backup3.trim());
+                if (backup4 != null && !backup4.trim().isEmpty()) list.add(backup4.trim());
 
                 pendingDnsList = list;
                 pendingServerName = serverName != null ? serverName : "";
