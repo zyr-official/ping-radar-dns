@@ -60,6 +60,7 @@ export function formatActiveSlotLabel(slot?: PingResult['activeSlot']): string {
   if (slot === 'backup_1') return 'کمکی ۱';
   if (slot === 'backup_2') return 'کمکی ۲';
   if (slot === 'backup_3') return 'کمکی ۳';
+  if (slot === 'backup_4') return 'کمکی ۴';
   return 'کمکی';
 }
 
@@ -142,7 +143,7 @@ export const ServerListPanel: React.FC<ServerListPanelProps> = ({
               انتخاب سرور DNS
             </h2>
             <p className="text-xs text-slate-400 mt-0.5">
-              تمامی سرورها دارای ۳ سرور کمکی خودکار در صورت قطع مسیر اصلی هستند
+              تمامی سرورها دارای ۴ سرور کمکی خودکار در صورت قطع مسیر اصلی هستند
             </p>
           </div>
         </div>
